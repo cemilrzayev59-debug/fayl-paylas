@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fayl paylaş</title>
+<style>
+  :root { --fon: #e8eefc; --kart: #ffffff; --yazi: #17213b; --esas: #2447d6; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fon: #10162a; --kart: #1b2440; --yazi: #edf1ff; --esas: #5573f0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+         background: var(--fon); color: var(--yazi); font-family: system-ui, sans-serif; }
+  main { width: 100%; max-width: 440px; padding: 28px; background: var(--kart);
+         border-radius: 16px; border-top: 8px solid var(--esas); }
+  h1 { margin-top: 0; }
+  input { width: 100%; margin: 8px 0; padding: 12px; font: inherit; color: inherit;
+          background: transparent; border: 2px dashed var(--esas); border-radius: 8px; }
+  button, .duyme { display: block; width: 100%; margin-top: 8px; padding: 14px; font: inherit;
+          text-align: center; text-decoration: none; color: #fff; background: var(--esas);
+          border: 0; border-radius: 8px; cursor: pointer; }
+  button:disabled { opacity: 0.6; }
+  p { overflow-wrap: anywhere; }
+  [hidden] { display: none; }
+  input, button, .duyme { font-size: 17px; min-height: 52px; }
+  @media (max-width: 480px) {
+    body { place-items: start center; padding: 12px; }
+    main { padding: 20px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fayl paylaş</h1>
+
+  <section id="yuklemeBolmesi">
+    <p>Fayl seç (ən çox 50 MB). Linki olan hər kəs onu endirə biləcək.</p>
+    <input type="file" id="faylSecimi">
+    <button id="yukleDuymesi">Yüklə və link al</button>
+    <div id="netice" hidden>
+      <input type="text" id="linkQutusu" readonly>
+      <button id="kopyalaDuymesi">Linki kopyala</button>
+      <button id="paylasDuymesi">Paylaş</button>
+    </div>
+  </section>
+
+  <section id="endirmeBolmesi" hidden>
+    <p id="faylAdi"></p>
+    <a class="duyme" id="endirDuymesi">Faylı endir</a>
+    <p><a href="./" style="color: inherit">Öz faylını paylaş</a></p>
+  </section>
+
+  <p id="mesaj" role="status"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+  // BU İKİ SƏTRİ ÖZ SUPABASE MƏLUMATINLA DƏYİŞ
+  const layiheUnvani = "https://SENIN-LAYIHEN.supabase.co";
+  const aciqAcar = "SENIN_PUBLISHABLE_ACARIN";
+
+  const baza = window.supabase.createClient(layiheUnvani, aciqAcar);
+  const anbar = baza.storage.from("fayllar");
+
+  function elementiTap(ad) {
+    return document.getElementById(ad);
+  }
+
+  function mesajYaz(metn) {
+    elementiTap("mesaj").textContent = metn;
+  }
+
+  // Ünvanda fayl varsa, endirmə səhifəsini göstər
+  function sehifeniGoster() {
+    const melumat = new URLSearchParams(location.hash.slice(1));
+    const faylYolu = melumat.get("fayl");
+    const faylAdi = melumat.get("ad");
+
+    if (faylYolu && faylAdi) {
+      const aciqLink = anbar.getPublicUrl(faylYolu).data.publicUrl;
+      elementiTap("faylAdi").textContent = faylAdi;
+      elementiTap("endirDuymesi").href = aciqLink + "?download=" + encodeURIComponent(faylAdi);
+      elementiTap("yuklemeBolmesi").hidden = true;
+      elementiTap("endirmeBolmesi").hidden = false;
+    } else {
+      elementiTap("yuklemeBolmesi").hidden = false;
+      elementiTap("endirmeBolmesi").hidden = true;
+    }
+  }
+
+  async function fayliYukle() {
+    const secilenFayl = elementiTap("faylSecimi").files[0];
+
+    if (!secilenFayl) {
+      mesajYaz("Əvvəlcə fayl seç.");
+      return;
+    }
+    if (secilenFayl.size > 50 * 1024 * 1024) {
+      mesajYaz("Fayl 50 MB-dan böyükdür. Daha kiçik fayl seç.");
+      return;
+    }
+
+    elementiTap("yukleDuymesi").disabled = true;
+    elementiTap("netice").hidden = true;
+    mesajYaz("Yüklənir...");
+
+    // Təsadüfi qovluq: linki başqası təxmin edə bilməsin
+    const temizAd = secilenFayl.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const faylYolu = crypto.randomUUID() + "/" + temizAd;
+
+    const cavab = await anbar.upload(faylYolu, secilenFayl);
+    elementiTap("yukleDuymesi").disabled = false;
+
+    if (cavab.error) {
+      mesajYaz("Yüklənmədi: " + cavab.error.message);
+      return;
+    }
+
+    const melumat = new URLSearchParams({ fayl: faylYolu, ad: secilenFayl.name });
+    elementiTap("linkQutusu").value = location.origin + location.pathname + "#" + melumat.toString();
+    elementiTap("netice").hidden = false;
+    mesajYaz("Hazırdır. Linki göndərə bilərsən.");
+  }
+
+  async function linkiKopyala() {
+    try {
+      await navigator.clipboard.writeText(elementiTap("linkQutusu").value);
+      mesajYaz("Link kopyalandı.");
+    } catch (xeta) {
+      elementiTap("linkQutusu").select();
+      mesajYaz("Linki əl ilə kopyala.");
+    }
+  }
+
+  // Telefonun paylaşma menyusunu aç (WhatsApp, Telegram və s.)
+  async function linkiPaylas() {
+    try {
+      await navigator.share({ url: elementiTap("linkQutusu").value });
+    } catch (xeta) {
+      if (xeta.name !== "AbortError") {
+        mesajYaz("Paylaşmaq alınmadı.");
+      }
+    }
+  }
+
+  if (navigator.share) {
+    elementiTap("paylasDuymesi").addEventListener("click", linkiPaylas);
+  } else {
+    elementiTap("paylasDuymesi").hidden = true;
+  }
+
+  elementiTap("yukleDuymesi").addEventListener("click", fayliYukle);
+  elementiTap("kopyalaDuymesi").addEventListener("click", linkiKopyala);
+  window.addEventListener("hashchange", sehifeniGoster);
+  sehifeniGoster();
+</script>
+</body>
+</html>
