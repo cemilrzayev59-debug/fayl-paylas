@@ -35,7 +35,7 @@
   <h1>Fayl paylaş</h1>
 
   <section id="yuklemeBolmesi">
-    <p>Fayl seç (ən çox 50 MB). Linki olan hər kəs onu endirə biləcək.</p>
+    <p>Fayl seç (ən çox 500 MB). Linki olan hər kəs onu endirə biləcək.</p>
     <input type="file" id="faylSecimi">
     <button id="yukleDuymesi">Yüklə və link al</button>
     <div id="netice" hidden>
@@ -47,7 +47,7 @@
 
   <section id="endirmeBolmesi" hidden>
     <p id="faylAdi"></p>
-    <a class="duyme" id="endirDuymesi">Faylı endir</a>
+    <button id="endirDuymesi">Faylı endir</button>
     <p><a href="./" style="color: inherit">Öz faylını paylaş</a></p>
   </section>
 
@@ -63,6 +63,9 @@
   const baza = window.supabase.createClient(layiheUnvani, aciqAcar);
   const anbar = baza.storage.from("fayllar");
 
+  const hisseOlcusu = 45 * 1024 * 1024;
+  const enBoyukOlcu = 500 * 1024 * 1024;
+
   function elementiTap(ad) {
     return document.getElementById(ad);
   }
@@ -74,19 +77,43 @@
   // Ünvanda fayl varsa, endirmə səhifəsini göstər
   function sehifeniGoster() {
     const melumat = new URLSearchParams(location.hash.slice(1));
-    const faylYolu = melumat.get("fayl");
-    const faylAdi = melumat.get("ad");
+    const faylVar = melumat.has("fayl") && melumat.has("ad");
 
-    if (faylYolu && faylAdi) {
-      const aciqLink = anbar.getPublicUrl(faylYolu).data.publicUrl;
-      elementiTap("faylAdi").textContent = faylAdi;
-      elementiTap("endirDuymesi").href = aciqLink + "?download=" + encodeURIComponent(faylAdi);
-      elementiTap("yuklemeBolmesi").hidden = true;
-      elementiTap("endirmeBolmesi").hidden = false;
-    } else {
-      elementiTap("yuklemeBolmesi").hidden = false;
-      elementiTap("endirmeBolmesi").hidden = true;
+    elementiTap("faylAdi").textContent = melumat.get("ad") || "";
+    elementiTap("yuklemeBolmesi").hidden = faylVar;
+    elementiTap("endirmeBolmesi").hidden = !faylVar;
+  }
+
+  // Bütün hissələri endirib yenidən bir fayl edir
+  async function fayliEndir() {
+    const melumat = new URLSearchParams(location.hash.slice(1));
+    const qovluq = melumat.get("fayl");
+    const hisseSayi = Number(melumat.get("say"));
+    const hisseler = [];
+    elementiTap("endirDuymesi").disabled = true;
+
+    try {
+      for (let nomre = 0; nomre < hisseSayi; nomre++) {
+        mesajYaz("Endirilir: " + (nomre + 1) + " / " + hisseSayi);
+        const unvan = anbar.getPublicUrl(qovluq + "/hisse-" + nomre).data.publicUrl;
+        const cavab = await fetch(unvan);
+        if (!cavab.ok) {
+          throw new Error("Hissə tapılmadı");
+        }
+        hisseler.push(await cavab.blob());
+      }
+
+      const kecidElementi = document.createElement("a");
+      kecidElementi.href = URL.createObjectURL(new Blob(hisseler));
+      kecidElementi.download = melumat.get("ad");
+      document.body.appendChild(kecidElementi);
+      kecidElementi.click();
+      kecidElementi.remove();
+      mesajYaz("Fayl hazırdır.");
+    } catch (xeta) {
+      mesajYaz("Endirilmədi. İnterneti yoxlayıb yenidən cəhd et.");
     }
+    elementiTap("endirDuymesi").disabled = false;
   }
 
   async function fayliYukle() {
@@ -96,28 +123,33 @@
       mesajYaz("Əvvəlcə fayl seç.");
       return;
     }
-    if (secilenFayl.size > 50 * 1024 * 1024) {
-      mesajYaz("Fayl 50 MB-dan böyükdür. Daha kiçik fayl seç.");
+    if (secilenFayl.size > enBoyukOlcu) {
+      mesajYaz("Fayl 500 MB-dan böyükdür.");
       return;
     }
 
     elementiTap("yukleDuymesi").disabled = true;
     elementiTap("netice").hidden = true;
-    mesajYaz("Yüklənir...");
 
     // Təsadüfi qovluq: linki başqası təxmin edə bilməsin
-    const temizAd = secilenFayl.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const faylYolu = crypto.randomUUID() + "/" + temizAd;
+    const qovluq = crypto.randomUUID();
+    const hisseSayi = Math.max(1, Math.ceil(secilenFayl.size / hisseOlcusu));
 
-    const cavab = await anbar.upload(faylYolu, secilenFayl);
+    for (let nomre = 0; nomre < hisseSayi; nomre++) {
+      mesajYaz("Yüklənir: " + (nomre + 1) + " / " + hisseSayi);
+      const baslangic = nomre * hisseOlcusu;
+      const hisse = secilenFayl.slice(baslangic, baslangic + hisseOlcusu);
+      const cavab = await anbar.upload(qovluq + "/hisse-" + nomre, hisse);
+
+      if (cavab.error) {
+        mesajYaz("Yüklənmədi: " + cavab.error.message);
+        elementiTap("yukleDuymesi").disabled = false;
+        return;
+      }
+    }
     elementiTap("yukleDuymesi").disabled = false;
 
-    if (cavab.error) {
-      mesajYaz("Yüklənmədi: " + cavab.error.message);
-      return;
-    }
-
-    const melumat = new URLSearchParams({ fayl: faylYolu, ad: secilenFayl.name });
+    const melumat = new URLSearchParams({ fayl: qovluq, ad: secilenFayl.name, say: hisseSayi });
     elementiTap("linkQutusu").value = location.origin + location.pathname + "#" + melumat.toString();
     elementiTap("netice").hidden = false;
     mesajYaz("Hazırdır. Linki göndərə bilərsən.");
@@ -151,6 +183,7 @@
   }
 
   elementiTap("yukleDuymesi").addEventListener("click", fayliYukle);
+  elementiTap("endirDuymesi").addEventListener("click", fayliEndir);
   elementiTap("kopyalaDuymesi").addEventListener("click", linkiKopyala);
   window.addEventListener("hashchange", sehifeniGoster);
   sehifeniGoster();
