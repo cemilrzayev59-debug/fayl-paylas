@@ -17,13 +17,12 @@
   h1 { margin-top: 0; }
   input { width: 100%; margin: 8px 0; padding: 12px; font: inherit; color: inherit;
           background: transparent; border: 2px dashed var(--esas); border-radius: 8px; }
-  button, .duyme { display: block; width: 100%; margin-top: 8px; padding: 14px; font: inherit;
-          text-align: center; text-decoration: none; color: #fff; background: var(--esas);
-          border: 0; border-radius: 8px; cursor: pointer; }
+  button { display: block; width: 100%; margin-top: 8px; padding: 14px; font: inherit;
+          color: #fff; background: var(--esas); border: 0; border-radius: 8px; cursor: pointer; }
   button:disabled { opacity: 0.6; }
   p { overflow-wrap: anywhere; }
   [hidden] { display: none; }
-  input, button, .duyme { font-size: 17px; min-height: 52px; }
+  input, button { font-size: 17px; min-height: 52px; }
   @media (max-width: 480px) {
     body { place-items: start center; padding: 12px; }
     main { padding: 20px; }
@@ -56,9 +55,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script>
-  // BU İKİ SƏTRİ ÖZ SUPABASE MƏLUMATINLA DƏYİŞ
-  const layiheUnvani = "https://SENIN-LAYIHEN.supabase.co";
-  const aciqAcar = "SENIN_PUBLISHABLE_ACARIN";
+  const layiheUnvani = "https://pxwqmzqelwkbsoipqwlq.supabase.co";
+  const aciqAcar = "sb_publishable_D1w07qNr054IOuXMs7tJJQ_OPBrSdFb";
 
   const baza = window.supabase.createClient(layiheUnvani, aciqAcar);
   const anbar = baza.storage.from("fayllar");
@@ -139,7 +137,11 @@
       mesajYaz("Yüklənir: " + (nomre + 1) + " / " + hisseSayi);
       const baslangic = nomre * hisseOlcusu;
       const hisse = secilenFayl.slice(baslangic, baslangic + hisseOlcusu);
-      const cavab = await anbar.upload(qovluq + "/hisse-" + nomre, hisse);
+      // 3 dəqiqə cavab gəlməsə, gözləməyi dayandır
+      const vaxtBitdi = new Promise(function (hazir) {
+        setTimeout(hazir, 180000, { error: { message: "Serverdən cavab gəlmədi" } });
+      });
+      const cavab = await Promise.race([anbar.upload(qovluq + "/hisse-" + nomre, hisse), vaxtBitdi]);
 
       if (cavab.error) {
         mesajYaz("Yüklənmədi: " + cavab.error.message);
@@ -165,7 +167,7 @@
     }
   }
 
-  // Telefonun paylaşma menyusunu aç (WhatsApp, Telegram və s.)
+  // Telefonun paylaşma menyusunu aç
   async function linkiPaylas() {
     try {
       await navigator.share({ url: elementiTap("linkQutusu").value });
